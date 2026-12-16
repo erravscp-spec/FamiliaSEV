@@ -1,0 +1,824 @@
+diff --git a/README.md b/README.md
+index 630fdfd..15c5ccc 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # O Nosso Cantinho 🌿
+ 
+-Dashboard privado para acompanhar a gravidez, lista de compras do bebé, calendário e finanças do casal.
++Dashboard privado da família: lista de compras do supermercado, calendário e despesas previstas.
+ 
+ ## Passo 1 — Criar o projeto no Firebase
+ 
+@@ -72,8 +72,6 @@ src/
+   App.jsx           → navegação principal entre separadores
+   components/
+     Login.jsx        → ecrã de entrada
+-    Gravidez.jsx      → contagem de dias + notas/marcos
+-    Checklist.jsx     → lista de compras do bebé
+     Calendario.jsx    → calendário de eventos
+     Financas.jsx      → receitas e despesas mensais
+ ```
+diff --git a/src/App.jsx b/src/App.jsx
+index 60820ac..4bcf94c 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -2,16 +2,12 @@ import { useState, useEffect } from 'react'
+ import { onAuthStateChanged, signOut } from 'firebase/auth'
+ import { auth } from './firebase'
+ import Login from './components/Login'
+-import Gravidez from './components/Gravidez'
+-import Checklist from './components/Checklist'
+ import Supermercado from './components/Supermercado'
+ import Calendario from './components/Calendario'
+ import Financas from './components/Financas'
+ import { fraseDoDia } from './frases'
+ 
+ const SEPARADORES = [
+-  { id: 'gravidez', label: 'Gravidez', icone: '🤰' },
+-  { id: 'checklist', label: 'Checklist', icone: '🛒' },
+   { id: 'supermercado', label: 'Mercado', icone: '🛍️' },
+   { id: 'calendario', label: 'Calendário', icone: '📅' },
+   { id: 'financas', label: 'Finanças', icone: '💰' },
+@@ -19,7 +15,7 @@ const SEPARADORES = [
+ 
+ export default function App() {
+   const [user, setUser] = useState(undefined) // undefined = a verificar, null = sem sessão
+-  const [separadorAtivo, setSeparadorAtivo] = useState('gravidez')
++  const [separadorAtivo, setSeparadorAtivo] = useState('calendario')
+   const [utilizador, setUtilizador] = useState(() => localStorage.getItem('quemSouEu') || null)
+ 
+   useEffect(() => {
+@@ -124,8 +120,6 @@ export default function App() {
+ 
+       {/* Conteúdo */}
+       <main className="max-w-2xl mx-auto px-4 py-6">
+-        {separadorAtivo === 'gravidez' && <Gravidez />}
+-        {separadorAtivo === 'checklist' && <Checklist />}
+         {separadorAtivo === 'supermercado' && <Supermercado />}
+         {separadorAtivo === 'calendario' && <Calendario />}
+         {separadorAtivo === 'financas' && <Financas utilizador={utilizador} />}
+diff --git a/src/components/Checklist.jsx b/src/components/Checklist.jsx
+deleted file mode 100644
+index 3e6552e..0000000
+--- a/src/components/Checklist.jsx
++++ /dev/null
+@@ -1,213 +0,0 @@
+-import { useState, useEffect } from 'react'
+-import {
+-  collection, addDoc, deleteDoc, doc, updateDoc,
+-  onSnapshot, query, orderBy, serverTimestamp, writeBatch
+-} from 'firebase/firestore'
+-import { db } from '../firebase'
+-
+-const CATEGORIAS = ['Quarto', 'Roupa', 'Higiene', 'Alimentação', 'Passeio', 'Outros']
+-
+-const ITENS_SUGERIDOS = [
+-  { nome: 'Berço', categoria: 'Quarto' },
+-  { nome: 'Colchão para o berço', categoria: 'Quarto' },
+-  { nome: 'Roupa de cama (jogo)', categoria: 'Quarto' },
+-  { nome: 'Termómetro de quarto', categoria: 'Quarto' },
+-  { nome: 'Babá eletrónica', categoria: 'Quarto' },
+-  { nome: 'Bodies (pack recém-nascido)', categoria: 'Roupa' },
+-  { nome: 'Pijamas', categoria: 'Roupa' },
+-  { nome: 'Casaco/agasalho', categoria: 'Roupa' },
+-  { nome: 'Meias e luvas', categoria: 'Roupa' },
+-  { nome: 'Gorro', categoria: 'Roupa' },
+-  { nome: 'Fraldas recém-nascido', categoria: 'Higiene' },
+-  { nome: 'Toalhitas', categoria: 'Higiene' },
+-  { nome: 'Banheira de bebé', categoria: 'Higiene' },
+-  { nome: 'Termómetro corporal', categoria: 'Higiene' },
+-  { nome: 'Kit de higiene (tesoura, aspirador nasal)', categoria: 'Higiene' },
+-  { nome: 'Creme para assaduras', categoria: 'Higiene' },
+-  { nome: 'Biberões', categoria: 'Alimentação' },
+-  { nome: 'Esterilizador de biberões', categoria: 'Alimentação' },
+-  { nome: 'Babetes', categoria: 'Alimentação' },
+-  { nome: 'Cadeira de carro (ovo)', categoria: 'Passeio' },
+-  { nome: 'Carrinho de bebé', categoria: 'Passeio' },
+-  { nome: 'Mochila/saco de muda', categoria: 'Passeio' },
+-  { nome: 'Sling ou marsúpio', categoria: 'Passeio' },
+-]
+-
+-export default function Checklist() {
+-  const [itens, setItens] = useState(null) // null = ainda a carregar
+-  const [novoNome, setNovoNome] = useState('')
+-  const [novaCategoria, setNovaCategoria] = useState(CATEGORIAS[0])
+-  const [filtro, setFiltro] = useState('Todos')
+-  const [aPopular, setAPopular] = useState(false)
+-
+-  useEffect(() => {
+-    const q = query(collection(db, 'checklist'), orderBy('criadoEm', 'asc'))
+-    const unsub = onSnapshot(q, (snap) => {
+-      setItens(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+-    })
+-    return unsub
+-  }, [])
+-
+-  async function popularComSugestoes() {
+-    setAPopular(true)
+-    try {
+-      const batch = writeBatch(db)
+-      ITENS_SUGERIDOS.forEach((item) => {
+-        const ref = doc(collection(db, 'checklist'))
+-        batch.set(ref, { ...item, comprado: false, criadoEm: serverTimestamp() })
+-      })
+-      await batch.commit()
+-    } finally {
+-      setAPopular(false)
+-    }
+-  }
+-
+-  async function adicionarItem(e) {
+-    e.preventDefault()
+-    if (!novoNome.trim()) return
+-    await addDoc(collection(db, 'checklist'), {
+-      nome: novoNome.trim(),
+-      categoria: novaCategoria,
+-      comprado: false,
+-      criadoEm: serverTimestamp(),
+-    })
+-    setNovoNome('')
+-  }
+-
+-  async function alternarComprado(item) {
+-    await updateDoc(doc(db, 'checklist', item.id), { comprado: !item.comprado })
+-  }
+-
+-  async function removerItem(id) {
+-    await deleteDoc(doc(db, 'checklist', id))
+-  }
+-
+-  if (itens === null) {
+-    return <p className="text-center text-ink-800/40 py-12">A carregar…</p>
+-  }
+-
+-  const total = itens.length
+-  const comprados = itens.filter((i) => i.comprado).length
+-
+-  const itensFiltrados = filtro === 'Todos' ? itens : itens.filter((i) => i.categoria === filtro)
+-
+-  const agrupados = CATEGORIAS.reduce((acc, cat) => {
+-    const doCategoria = itensFiltrados.filter((i) => i.categoria === cat)
+-    if (doCategoria.length > 0) acc[cat] = doCategoria
+-    return acc
+-  }, {})
+-
+-  return (
+-    <div className="space-y-6">
+-      {/* Resumo */}
+-      <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-6">
+-        <div className="flex items-center justify-between mb-3">
+-          <h2 className="font-display text-xl text-ink-900 font-medium">Lista de compras</h2>
+-          <span className="text-sage-700 font-medium tabular-nums">{comprados}/{total}</span>
+-        </div>
+-        <div className="h-2.5 bg-clay-100 rounded-full overflow-hidden">
+-          <div
+-            className="h-full bg-sage-500 transition-all duration-500"
+-            style={{ width: total > 0 ? `${(comprados / total) * 100}%` : '0%' }}
+-          />
+-        </div>
+-
+-        {total === 0 && (
+-          <div className="text-center py-8">
+-            <p className="text-ink-800/50 mb-4">A lista está vazia.</p>
+-            <button
+-              onClick={popularComSugestoes}
+-              disabled={aPopular}
+-              className="focus-ring bg-clay-500 hover:bg-clay-600 disabled:opacity-60 text-white font-medium rounded-lg px-5 py-2.5 transition"
+-            >
+-              {aPopular ? 'A preencher…' : 'Começar com lista sugerida'}
+-            </button>
+-          </div>
+-        )}
+-      </div>
+-
+-      {total > 0 && (
+-        <>
+-          {/* Adicionar novo item */}
+-          <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-6">
+-            <form onSubmit={adicionarItem} className="flex flex-col sm:flex-row gap-2">
+-              <input
+-                type="text"
+-                value={novoNome}
+-                onChange={(e) => setNovoNome(e.target.value)}
+-                placeholder="Nome do artigo"
+-                className="focus-ring flex-1 rounded-lg border border-clay-200 px-3.5 py-2.5 text-ink-900 placeholder:text-ink-800/30 focus:border-clay-400 outline-none transition"
+-              />
+-              <select
+-                value={novaCategoria}
+-                onChange={(e) => setNovaCategoria(e.target.value)}
+-                className="focus-ring rounded-lg border border-clay-200 px-3.5 py-2.5 text-ink-900 focus:border-clay-400 outline-none transition bg-white"
+-              >
+-                {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
+-              </select>
+-              <button
+-                type="submit"
+-                className="focus-ring bg-sage-500 hover:bg-sage-600 text-white font-medium rounded-lg px-5 py-2.5 transition shrink-0"
+-              >
+-                Adicionar
+-              </button>
+-            </form>
+-          </div>
+-
+-          {/* Filtro por categoria */}
+-          <div className="flex gap-2 overflow-x-auto pb-1">
+-            {['Todos', ...CATEGORIAS].map((cat) => (
+-              <button
+-                key={cat}
+-                onClick={() => setFiltro(cat)}
+-                className={`focus-ring shrink-0 px-4 py-1.5 rounded-full text-sm font-medium transition ${
+-                  filtro === cat
+-                    ? 'bg-clay-500 text-white'
+-                    : 'bg-white text-ink-800/60 border border-clay-100 hover:border-clay-300'
+-                }`}
+-              >
+-                {cat}
+-              </button>
+-            ))}
+-          </div>
+-
+-          {/* Lista agrupada por categoria */}
+-          <div className="space-y-5">
+-            {Object.entries(agrupados).map(([categoria, lista]) => (
+-              <div key={categoria} className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-5">
+-                <h3 className="font-display text-base text-ink-800/70 font-medium mb-3">{categoria}</h3>
+-                <ul className="space-y-1.5">
+-                  {lista.map((item) => (
+-                    <li key={item.id} className="flex items-center gap-3 group">
+-                      <button
+-                        onClick={() => alternarComprado(item)}
+-                        className={`focus-ring shrink-0 w-6 h-6 rounded-md border-2 flex items-center justify-center transition ${
+-                          item.comprado
+-                            ? 'bg-sage-500 border-sage-500 text-white'
+-                            : 'border-clay-300 hover:border-clay-400'
+-                        }`}
+-                        aria-label={item.comprado ? 'Marcar como não comprado' : 'Marcar como comprado'}
+-                      >
+-                        {item.comprado && '✓'}
+-                      </button>
+-                      <span className={`flex-1 transition ${item.comprado ? 'text-ink-800/40 line-through' : 'text-ink-900'}`}>
+-                        {item.nome}
+-                      </span>
+-                      <button
+-                        onClick={() => removerItem(item.id)}
+-                        className="focus-ring text-ink-800/0 group-hover:text-ink-800/30 hover:!text-red-500 transition shrink-0"
+-                        aria-label="Remover item"
+-                      >
+-                        ✕
+-                      </button>
+-                    </li>
+-                  ))}
+-                </ul>
+-              </div>
+-            ))}
+-          </div>
+-        </>
+-      )}
+-    </div>
+-  )
+-}
+diff --git a/src/components/Financas.jsx b/src/components/Financas.jsx
+index 9731a7f..5321db9 100644
+--- a/src/components/Financas.jsx
++++ b/src/components/Financas.jsx
+@@ -2,146 +2,142 @@ import { useState, useEffect, useMemo } from 'react'
+ import { collection, addDoc, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp } from 'firebase/firestore'
+ import { db } from '../firebase'
+ 
+-const CATEGORIAS_DESPESA = ['Casa', 'Alimentação', 'Transporte', 'Saúde', 'Bebé', 'Lazer', 'Outros']
++const CATEGORIAS = ['Casa', 'Alimentação', 'Transporte', 'Saúde', 'Bebé', 'Lazer', 'Outros']
+ 
+ function formatarEuro(valor) {
+   return new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(valor)
+ }
+ 
+-function mesAtualStr() {
+-  const hoje = new Date()
+-  return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`
++function chaveMes(d) {
++  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
++}
++
++function labelMes(mesStr) {
++  const [ano, mes] = mesStr.split('-').map(Number)
++  return new Date(ano, mes - 1, 1).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })
+ }
+ 
+ export default function Financas({ utilizador }) {
+-  const [movimentos, setMovimentos] = useState(null)
+-  const [mesFiltro, setMesFiltro] = useState(mesAtualStr())
+-  const [tipo, setTipo] = useState('despesa')
++  const [despesas, setDespesas] = useState(null)
++  const [recorrencia, setRecorrencia] = useState('mensal') // 'mensal' | 'pontual'
+   const [descricao, setDescricao] = useState('')
+   const [valor, setValor] = useState('')
+-  const [categoria, setCategoria] = useState(CATEGORIAS_DESPESA[0])
++  const [categoria, setCategoria] = useState(CATEGORIAS[0])
++  const [mes, setMes] = useState(chaveMes(new Date()))
++
++  const mesAtual = chaveMes(new Date())
+ 
+   useEffect(() => {
+-    const q = query(collection(db, 'financas'), orderBy('criadoEm', 'desc'))
++    const q = query(collection(db, 'despesasPrevistas'), orderBy('criadoEm', 'desc'))
+     const unsub = onSnapshot(q, (snap) => {
+-      setMovimentos(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
++      setDespesas(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+     })
+     return unsub
+   }, [])
+ 
+-  async function adicionarMovimento(e) {
++  async function adicionarDespesa(e) {
+     e.preventDefault()
+     const valorNum = parseFloat(valor.replace(',', '.'))
+     if (!descricao.trim() || isNaN(valorNum) || valorNum <= 0) return
++    if (recorrencia === 'pontual' && !mes) return
+ 
+-    await addDoc(collection(db, 'financas'), {
+-      tipo,
++    await addDoc(collection(db, 'despesasPrevistas'), {
+       descricao: descricao.trim(),
+       valor: valorNum,
+-      categoria: tipo === 'despesa' ? categoria : null,
++      categoria,
++      recorrencia,
++      mes: recorrencia === 'pontual' ? mes : null,
+       registadoPor: utilizador,
+-      mes: mesFiltro,
+       criadoEm: serverTimestamp(),
+     })
+     setDescricao('')
+     setValor('')
+   }
+ 
+-  async function removerMovimento(id) {
+-    await deleteDoc(doc(db, 'financas', id))
++  async function removerDespesa(id) {
++    await deleteDoc(doc(db, 'despesasPrevistas', id))
+   }
+ 
+-  const movimentosDoMes = useMemo(() => {
+-    if (!movimentos) return []
+-    return movimentos.filter((m) => m.mes === mesFiltro)
+-  }, [movimentos, mesFiltro])
++  const mensais = useMemo(() => (despesas || []).filter((d) => d.recorrencia === 'mensal'), [despesas])
++
++  // Pontuais ordenadas por mês; as de meses passados ficam de fora
++  const pontuais = useMemo(
++    () => (despesas || [])
++      .filter((d) => d.recorrencia === 'pontual' && d.mes >= mesAtual)
++      .sort((a, b) => a.mes.localeCompare(b.mes)),
++    [despesas, mesAtual]
++  )
+ 
+-  const totais = useMemo(() => {
+-    const receitas = movimentosDoMes.filter((m) => m.tipo === 'receita').reduce((s, m) => s + m.valor, 0)
+-    const despesas = movimentosDoMes.filter((m) => m.tipo === 'despesa').reduce((s, m) => s + m.valor, 0)
+-    return { receitas, despesas, saldo: receitas - despesas }
+-  }, [movimentosDoMes])
++  const totalMensal = mensais.reduce((s, d) => s + d.valor, 0)
++  const totalPontuais = pontuais.reduce((s, d) => s + d.valor, 0)
+ 
+-  const mesesDisponiveis = useMemo(() => {
++  // Previsão para os próximos 6 meses (mensais + pontuais desse mês)
++  const previsao = useMemo(() => {
+     const hoje = new Date()
+-    const meses = []
+-    for (let i = -6; i <= 1; i++) {
+-      const d = new Date(hoje.getFullYear(), hoje.getMonth() + i, 1)
+-      meses.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
++    const lista = []
++    for (let i = 0; i < 6; i++) {
++      const m = chaveMes(new Date(hoje.getFullYear(), hoje.getMonth() + i, 1))
++      const pontuaisDoMes = pontuais.filter((d) => d.mes === m).reduce((s, d) => s + d.valor, 0)
++      lista.push({ mes: m, total: totalMensal + pontuaisDoMes })
+     }
+-    return meses
+-  }, [])
+-
+-  function labelMes(mesStr) {
+-    const [ano, mes] = mesStr.split('-').map(Number)
+-    return new Date(ano, mes - 1, 1).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })
+-  }
++    return lista
++  }, [pontuais, totalMensal])
+ 
+-  if (movimentos === null) {
++  if (despesas === null) {
+     return <p className="text-center text-ink-800/40 py-12">A carregar…</p>
+   }
+ 
+-  return (
+-    <div className="space-y-6">
+-      {/* Seletor de mês */}
+-      <div className="flex items-center gap-3">
+-        <label className="text-sm font-medium text-ink-800/60 shrink-0">Mês:</label>
+-        <select
+-          value={mesFiltro}
+-          onChange={(e) => setMesFiltro(e.target.value)}
+-          className="focus-ring rounded-lg border border-clay-200 px-3.5 py-2 text-ink-900 focus:border-clay-400 outline-none transition bg-white capitalize"
+-        >
+-          {mesesDisponiveis.map((m) => (
+-            <option key={m} value={m} className="capitalize">{labelMes(m)}</option>
+-          ))}
+-        </select>
++  const linha = (d) => (
++    <li key={d.id} className="flex items-center justify-between gap-3 bg-clay-50 rounded-lg px-4 py-3">
++      <div className="min-w-0">
++        <p className="text-ink-900 truncate">{d.descricao}</p>
++        <p className="text-xs text-ink-800/40 capitalize">
++          {d.recorrencia === 'pontual' ? `${labelMes(d.mes)} · ` : ''}{d.categoria} · {d.registadoPor}
++        </p>
++      </div>
++      <div className="flex items-center gap-3 shrink-0">
++        <span className="font-medium tabular-nums text-clay-600">{formatarEuro(d.valor)}</span>
++        <button onClick={() => removerDespesa(d.id)} className="focus-ring text-ink-800/30 hover:text-red-500 transition" aria-label="Remover despesa">✕</button>
+       </div>
++    </li>
++  )
+ 
++  return (
++    <div className="space-y-6">
+       {/* Totais */}
+-      <div className="grid grid-cols-3 gap-3">
+-        <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-4 text-center">
+-          <p className="text-xs text-ink-800/50 uppercase tracking-wide mb-1">Receitas</p>
+-          <p className="font-display text-lg sm:text-xl font-semibold text-sage-600">{formatarEuro(totais.receitas)}</p>
+-        </div>
++      <div className="grid grid-cols-2 gap-3">
+         <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-4 text-center">
+-          <p className="text-xs text-ink-800/50 uppercase tracking-wide mb-1">Despesas</p>
+-          <p className="font-display text-lg sm:text-xl font-semibold text-clay-600">{formatarEuro(totais.despesas)}</p>
++          <p className="text-xs text-ink-800/50 uppercase tracking-wide mb-1">Mensais</p>
++          <p className="font-display text-lg sm:text-xl font-semibold text-clay-600">{formatarEuro(totalMensal)}<span className="text-xs font-normal text-ink-800/40"> /mês</span></p>
+         </div>
+         <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-4 text-center">
+-          <p className="text-xs text-ink-800/50 uppercase tracking-wide mb-1">Saldo</p>
+-          <p className={`font-display text-lg sm:text-xl font-semibold ${totais.saldo >= 0 ? 'text-sage-600' : 'text-red-500'}`}>
+-            {formatarEuro(totais.saldo)}
+-          </p>
++          <p className="text-xs text-ink-800/50 uppercase tracking-wide mb-1">Pontuais a vir</p>
++          <p className="font-display text-lg sm:text-xl font-semibold text-clay-600">{formatarEuro(totalPontuais)}</p>
+         </div>
+       </div>
+ 
+-      {/* Formulário de novo movimento */}
++      {/* Formulário */}
+       <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-6">
+         <div className="flex gap-2 mb-4">
+-          <button
+-            onClick={() => setTipo('despesa')}
+-            className={`focus-ring flex-1 py-2 rounded-lg font-medium text-sm transition ${
+-              tipo === 'despesa' ? 'bg-clay-500 text-white' : 'bg-clay-50 text-ink-800/60'
+-            }`}
+-          >
+-            Despesa
+-          </button>
+-          <button
+-            onClick={() => setTipo('receita')}
+-            className={`focus-ring flex-1 py-2 rounded-lg font-medium text-sm transition ${
+-              tipo === 'receita' ? 'bg-sage-500 text-white' : 'bg-clay-50 text-ink-800/60'
+-            }`}
+-          >
+-            Receita
+-          </button>
++          {['mensal', 'pontual'].map((r) => (
++            <button
++              key={r}
++              onClick={() => setRecorrencia(r)}
++              className={`focus-ring flex-1 py-2 rounded-lg font-medium text-sm transition capitalize ${
++                recorrencia === r ? 'bg-clay-500 text-white' : 'bg-clay-50 text-ink-800/60'
++              }`}
++            >
++              {r}
++            </button>
++          ))}
+         </div>
+ 
+-        <form onSubmit={adicionarMovimento} className="space-y-3">
++        <form onSubmit={adicionarDespesa} className="space-y-3">
+           <input
+             type="text"
+             value={descricao}
+             onChange={(e) => setDescricao(e.target.value)}
+-            placeholder="Descrição (ex: Supermercado)"
++            placeholder="Despesa (ex: Creche, Seguro)"
+             className="focus-ring w-full rounded-lg border border-clay-200 px-3.5 py-2.5 text-ink-900 placeholder:text-ink-800/30 focus:border-clay-400 outline-none transition"
+           />
+           <div className="flex gap-2">
+@@ -151,22 +147,29 @@ export default function Financas({ utilizador }) {
+               value={valor}
+               onChange={(e) => setValor(e.target.value)}
+               placeholder="0,00 €"
+-              className="focus-ring w-32 rounded-lg border border-clay-200 px-3.5 py-2.5 text-ink-900 placeholder:text-ink-800/30 focus:border-clay-400 outline-none transition"
++              className="focus-ring w-28 rounded-lg border border-clay-200 px-3.5 py-2.5 text-ink-900 placeholder:text-ink-800/30 focus:border-clay-400 outline-none transition"
+             />
+-            {tipo === 'despesa' && (
+-              <select
+-                value={categoria}
+-                onChange={(e) => setCategoria(e.target.value)}
++            <select
++              value={categoria}
++              onChange={(e) => setCategoria(e.target.value)}
++              className="focus-ring flex-1 min-w-0 rounded-lg border border-clay-200 px-3.5 py-2.5 text-ink-900 focus:border-clay-400 outline-none transition bg-white"
++            >
++              {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
++            </select>
++          </div>
++          <div className="flex gap-2">
++            {recorrencia === 'pontual' && (
++              <input
++                type="month"
++                value={mes}
++                min={mesAtual}
++                onChange={(e) => setMes(e.target.value)}
+                 className="focus-ring flex-1 rounded-lg border border-clay-200 px-3.5 py-2.5 text-ink-900 focus:border-clay-400 outline-none transition bg-white"
+-              >
+-                {CATEGORIAS_DESPESA.map((c) => <option key={c} value={c}>{c}</option>)}
+-              </select>
++              />
+             )}
+             <button
+               type="submit"
+-              className={`focus-ring shrink-0 text-white font-medium rounded-lg px-5 transition ${
+-                tipo === 'despesa' ? 'bg-clay-500 hover:bg-clay-600' : 'bg-sage-500 hover:bg-sage-600'
+-              }`}
++              className="focus-ring flex-1 bg-clay-500 hover:bg-clay-600 text-white font-medium rounded-lg px-5 py-2.5 transition"
+             >
+               Adicionar
+             </button>
+@@ -174,30 +177,36 @@ export default function Financas({ utilizador }) {
+         </form>
+       </div>
+ 
+-      {/* Lista de movimentos */}
++      {/* Previsão */}
++      <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-6">
++        <h3 className="font-display text-lg text-ink-900 font-medium mb-4">Próximos meses</h3>
++        <ul className="space-y-2">
++          {previsao.map((p) => (
++            <li key={p.mes} className="flex items-center justify-between text-sm">
++              <span className="text-ink-800/70 capitalize">{labelMes(p.mes)}</span>
++              <span className="font-medium tabular-nums text-clay-600">{formatarEuro(p.total)}</span>
++            </li>
++          ))}
++        </ul>
++      </div>
++
++      {/* Mensais */}
++      <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-6">
++        <h3 className="font-display text-lg text-ink-900 font-medium mb-4">Despesas mensais</h3>
++        {mensais.length === 0 ? (
++          <p className="text-ink-800/40 text-sm text-center py-4">Ainda sem despesas mensais.</p>
++        ) : (
++          <ul className="space-y-2">{mensais.map(linha)}</ul>
++        )}
++      </div>
++
++      {/* Pontuais */}
+       <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-6">
+-        <h3 className="font-display text-lg text-ink-900 font-medium mb-4 capitalize">{labelMes(mesFiltro)}</h3>
+-        {movimentosDoMes.length === 0 ? (
+-          <p className="text-ink-800/40 text-sm text-center py-6">Sem movimentos registados este mês.</p>
++        <h3 className="font-display text-lg text-ink-900 font-medium mb-4">Despesas pontuais</h3>
++        {pontuais.length === 0 ? (
++          <p className="text-ink-800/40 text-sm text-center py-4">Ainda sem despesas pontuais.</p>
+         ) : (
+-          <ul className="space-y-2">
+-            {movimentosDoMes.map((m) => (
+-              <li key={m.id} className="flex items-center justify-between gap-3 bg-clay-50 rounded-lg px-4 py-3">
+-                <div className="min-w-0">
+-                  <p className="text-ink-900 truncate">{m.descricao}</p>
+-                  <p className="text-xs text-ink-800/40">
+-                    {m.registadoPor}{m.categoria ? ` · ${m.categoria}` : ''}
+-                  </p>
+-                </div>
+-                <div className="flex items-center gap-3 shrink-0">
+-                  <span className={`font-medium tabular-nums ${m.tipo === 'receita' ? 'text-sage-600' : 'text-clay-600'}`}>
+-                    {m.tipo === 'receita' ? '+' : '-'}{formatarEuro(m.valor)}
+-                  </span>
+-                  <button onClick={() => removerMovimento(m.id)} className="focus-ring text-ink-800/30 hover:text-red-500 transition" aria-label="Remover movimento">✕</button>
+-                </div>
+-              </li>
+-            ))}
+-          </ul>
++          <ul className="space-y-2">{pontuais.map(linha)}</ul>
+         )}
+       </div>
+     </div>
+diff --git a/src/components/Gravidez.jsx b/src/components/Gravidez.jsx
+deleted file mode 100644
+index 31447d6..0000000
+--- a/src/components/Gravidez.jsx
++++ /dev/null
+@@ -1,167 +0,0 @@
+-import { useState, useEffect } from 'react'
+-import { collection, addDoc, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp } from 'firebase/firestore'
+-import { db } from '../firebase'
+-
+-const DATA_PREVISTA = new Date('2026-12-13T00:00:00')
+-const DURACAO_TOTAL_DIAS = 280 // 40 semanas, ponto de partida convencional
+-
+-function calcularProgresso() {
+-  const hoje = new Date()
+-  hoje.setHours(0, 0, 0, 0)
+-  const dataPrevistaZero = new Date(DATA_PREVISTA)
+-  dataPrevistaZero.setHours(0, 0, 0, 0)
+-
+-  const msPorDia = 1000 * 60 * 60 * 24
+-  const diasRestantes = Math.round((dataPrevistaZero - hoje) / msPorDia)
+-  const diasDecorridos = DURACAO_TOTAL_DIAS - diasRestantes
+-
+-  const semanaAtual = Math.floor(diasDecorridos / 7)
+-  const diaDaSemana = diasDecorridos % 7
+-
+-  let trimestre = 1
+-  if (semanaAtual >= 27) trimestre = 3
+-  else if (semanaAtual >= 13) trimestre = 2
+-
+-  const percentagem = Math.min(100, Math.max(0, (diasDecorridos / DURACAO_TOTAL_DIAS) * 100))
+-
+-  return { diasRestantes, semanaAtual, diaDaSemana, trimestre, percentagem }
+-}
+-
+-export default function Gravidez() {
+-  const [progresso, setProgresso] = useState(calcularProgresso())
+-  const [notas, setNotas] = useState([])
+-  const [novaNota, setNovaNota] = useState('')
+-  const [aGuardar, setAGuardar] = useState(false)
+-
+-  useEffect(() => {
+-    const id = setInterval(() => setProgresso(calcularProgresso()), 1000 * 60 * 60)
+-    return () => clearInterval(id)
+-  }, [])
+-
+-  useEffect(() => {
+-    const q = query(collection(db, 'marcos'), orderBy('criadoEm', 'desc'))
+-    const unsub = onSnapshot(q, (snap) => {
+-      setNotas(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+-    })
+-    return unsub
+-  }, [])
+-
+-  async function adicionarNota(e) {
+-    e.preventDefault()
+-    if (!novaNota.trim()) return
+-    setAGuardar(true)
+-    try {
+-      await addDoc(collection(db, 'marcos'), {
+-        texto: novaNota.trim(),
+-        criadoEm: serverTimestamp(),
+-      })
+-      setNovaNota('')
+-    } finally {
+-      setAGuardar(false)
+-    }
+-  }
+-
+-  async function removerNota(id) {
+-    await deleteDoc(doc(db, 'marcos', id))
+-  }
+-
+-  const { diasRestantes, semanaAtual, diaDaSemana, trimestre, percentagem } = progresso
+-  const raio = 88
+-  const circunferencia = 2 * Math.PI * raio
+-  const offset = circunferencia - (percentagem / 100) * circunferencia
+-
+-  return (
+-    <div className="space-y-6">
+-      {/* Anel de progresso - elemento principal */}
+-      <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-6 sm:p-8">
+-        <div className="flex flex-col sm:flex-row items-center gap-8">
+-          <div className="relative w-56 h-56 shrink-0">
+-            <svg viewBox="0 0 200 200" className="w-full h-full -rotate-90">
+-              <circle cx="100" cy="100" r={raio} fill="none" stroke="#F5E8DC" strokeWidth="14" />
+-              <circle
+-                cx="100" cy="100" r={raio} fill="none"
+-                stroke="#B86F42" strokeWidth="14" strokeLinecap="round"
+-                strokeDasharray={circunferencia}
+-                strokeDashoffset={offset}
+-                style={{ transition: 'stroke-dashoffset 0.6s ease' }}
+-              />
+-            </svg>
+-            <div className="absolute inset-0 flex flex-col items-center justify-center">
+-              <span className="font-display text-5xl font-semibold text-clay-700 tabular-nums">
+-                {diasRestantes > 0 ? diasRestantes : 0}
+-              </span>
+-              <span className="text-ink-800/60 text-sm mt-1">
+-                {diasRestantes > 0 ? 'dias até ao parto' : diasRestantes === 0 ? 'é hoje!' : 'dias depois da data'}
+-              </span>
+-            </div>
+-          </div>
+-
+-          <div className="flex-1 space-y-3 text-center sm:text-left">
+-            <div>
+-              <p className="text-ink-800/50 text-sm uppercase tracking-wide">Semana de gravidez</p>
+-              <p className="font-display text-2xl text-ink-900 font-medium">
+-                Semana {semanaAtual}{diaDaSemana > 0 ? ` + ${diaDaSemana} dia${diaDaSemana > 1 ? 's' : ''}` : ''}
+-              </p>
+-            </div>
+-            <div>
+-              <p className="text-ink-800/50 text-sm uppercase tracking-wide">Trimestre</p>
+-              <p className="font-display text-xl text-sage-700 font-medium">{trimestre}º trimestre</p>
+-            </div>
+-            <div>
+-              <p className="text-ink-800/50 text-sm uppercase tracking-wide">Data prevista</p>
+-              <p className="text-ink-900">13 de dezembro de 2026</p>
+-            </div>
+-          </div>
+-        </div>
+-      </div>
+-
+-      {/* Marcos e notas */}
+-      <div className="bg-white rounded-xl2 shadow-sm border border-clay-100 p-6">
+-        <h2 className="font-display text-xl text-ink-900 font-medium mb-4">Marcos e notas</h2>
+-
+-        <form onSubmit={adicionarNota} className="flex gap-2 mb-5">
+-          <input
+-            type="text"
+-            value={novaNota}
+-            onChange={(e) => setNovaNota(e.target.value)}
+-            placeholder="Ex: Ecografia das 20 semanas — tudo bem"
+-            className="focus-ring flex-1 rounded-lg border border-clay-200 px-3.5 py-2.5 text-ink-900 placeholder:text-ink-800/30 focus:border-clay-400 outline-none transition"
+-          />
+-          <button
+-            type="submit"
+-            disabled={aGuardar}
+-            className="focus-ring bg-sage-500 hover:bg-sage-600 disabled:opacity-60 text-white font-medium rounded-lg px-5 transition shrink-0"
+-          >
+-            Adicionar
+-          </button>
+-        </form>
+-
+-        {notas.length === 0 ? (
+-          <p className="text-ink-800/40 text-sm text-center py-6">Ainda não há marcos registados. Adiciona o primeiro acima.</p>
+-        ) : (
+-          <ul className="space-y-2">
+-            {notas.map((nota) => (
+-              <li key={nota.id} className="flex items-start justify-between gap-3 bg-clay-50 rounded-lg px-4 py-3">
+-                <div>
+-                  <p className="text-ink-900">{nota.texto}</p>
+-                  {nota.criadoEm?.toDate && (
+-                    <p className="text-xs text-ink-800/40 mt-1">
+-                      {nota.criadoEm.toDate().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })}
+-                    </p>
+-                  )}
+-                </div>
+-                <button
+-                  onClick={() => removerNota(nota.id)}
+-                  className="focus-ring text-ink-800/30 hover:text-red-500 transition shrink-0"
+-                  aria-label="Remover nota"
+-                >
+-                  ✕
+-                </button>
+-              </li>
+-            ))}
+-          </ul>
+-        )}
+-      </div>
+-    </div>
+-  )
+-}
+diff --git a/src/frases.js b/src/frases.js
+index 3ee08d8..8af832d 100644
+--- a/src/frases.js
++++ b/src/frases.js
+@@ -1,26 +1,20 @@
+-// Lista de frases motivacionais para o casal durante a gravidez.
++// Lista de frases para a família.
+ // Podes adicionar, remover ou editar frases livremente nesta lista.
+ const FRASES = [
+-  "Cada dia que passa é um dia mais perto de conhecerem o vosso bebé.",
++  "Cada dia com o Vasco é uma pequena aventura. Aproveitem.",
+   "Sejam pacientes um com o outro — estão os dois a aprender ao mesmo tempo.",
+-  "O amor que já sentem por este bebé só vai crescer a partir de agora.",
+-  "Vocês já são uma equipa fantástica. A família vai sentir isso.",
+   "Respirem fundo. Estão a fazer um trabalho incrível.",
+-  "Cada ecografia, cada pontapé, é uma pequena prova de que tudo está a correr bem.",
+-  "Não precisam de ter tudo perfeito — só precisam de estar presentes um para o outro.",
+-  "O cansaço de hoje vai valer a pena quando virem o sorriso dele(a).",
+-  "São os primeiros a amar este bebé incondicionalmente. Isso já é tudo.",
+-  "Celebrem as pequenas vitórias — uma checklist riscada, um marco passado.",
+-  "A casa não precisa de estar perfeita. Só precisa de amor à espera.",
+-  "Confiem no processo. O corpo da Sara sabe o que está a fazer.",
++  "Não precisam de ter tudo perfeito — só precisam de estar presentes.",
++  "Os dias cansativos passam; estes primeiros tempos não voltam.",
++  "Celebrem as pequenas vitórias — uma noite mais descansada, um sorriso novo.",
++  "A casa não precisa de estar perfeita. Precisa de amor, e isso já têm.",
+   "Vocês os dois, juntos, conseguem ultrapassar qualquer imprevisto.",
+-  "Cada semana que passa, o vosso bebé fica mais perto de vos conhecer.",
+-  "Guardem este tempo de espera — também é parte bonita da história.",
+-  "Sejam gentis um com o outro nos dias mais cansados. É normal.",
+-  "O nervosismo que sentem é só amor a querer sair antes do tempo.",
+-  "Vão ser excelentes pais. Já o estão a provar todos os dias.",
+-  "Festejem hoje, mesmo as coisas pequenas. Fazem parte da contagem.",
++  "Sejam gentis um com o outro nos dias mais difíceis. É normal.",
++  "Pedir ajuda também faz parte de ser um bom pai e uma boa mãe.",
++  "Vão ser (e já são) excelentes pais. Dá para ver todos os dias.",
+   "Este capítulo passa rápido — tentem aproveitar também os momentos a dois.",
++  "Cada novo dia traz uma coisa nova que o Vasco aprende. Estejam lá para ver.",
++  "Uma família não se faz de dias perfeitos, mas de dias passados juntos.",
+ ]
+ 
+ /**
