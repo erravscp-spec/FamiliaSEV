@@ -1,6 +1,6 @@
 # O Nosso Cantinho 🌿
 
-Dashboard privado para acompanhar a gravidez, lista de compras do bebé, calendário e finanças do casal.
+Dashboard privado da família: lista de compras do supermercado, calendário e despesas previstas.
 
 ## Passo 1 — Criar o projeto no Firebase
 
@@ -72,8 +72,6 @@ src/
   App.jsx           → navegação principal entre separadores
   components/
     Login.jsx        → ecrã de entrada
-    Gravidez.jsx      → contagem de dias + notas/marcos
-    Checklist.jsx     → lista de compras do bebé
     Calendario.jsx    → calendário de eventos
     Financas.jsx      → receitas e despesas mensais
 ```
