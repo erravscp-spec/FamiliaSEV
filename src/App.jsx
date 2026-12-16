@@ -2,16 +2,12 @@ import { useState, useEffect } from 'react'
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { auth } from './firebase'
 import Login from './components/Login'
-import Gravidez from './components/Gravidez'
-import Checklist from './components/Checklist'
 import Supermercado from './components/Supermercado'
 import Calendario from './components/Calendario'
 import Financas from './components/Financas'
 import { fraseDoDia } from './frases'
 
 const SEPARADORES = [
-  { id: 'gravidez', label: 'Gravidez', icone: '🤰' },
-  { id: 'checklist', label: 'Checklist', icone: '🛒' },
   { id: 'supermercado', label: 'Mercado', icone: '🛍️' },
   { id: 'calendario', label: 'Calendário', icone: '📅' },
   { id: 'financas', label: 'Finanças', icone: '💰' },
@@ -19,7 +15,7 @@ const SEPARADORES = [
 
 export default function App() {
   const [user, setUser] = useState(undefined) // undefined = a verificar, null = sem sessão
-  const [separadorAtivo, setSeparadorAtivo] = useState('gravidez')
+  const [separadorAtivo, setSeparadorAtivo] = useState('calendario')
   const [utilizador, setUtilizador] = useState(() => localStorage.getItem('quemSouEu') || null)
 
   useEffect(() => {
@@ -124,8 +120,6 @@ export default function App() {
 
       {/* Conteúdo */}
       <main className="max-w-2xl mx-auto px-4 py-6">
-        {separadorAtivo === 'gravidez' && <Gravidez />}
-        {separadorAtivo === 'checklist' && <Checklist />}
         {separadorAtivo === 'supermercado' && <Supermercado />}
         {separadorAtivo === 'calendario' && <Calendario />}
         {separadorAtivo === 'financas' && <Financas utilizador={utilizador} />}
